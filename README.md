@@ -1,52 +1,103 @@
-# BarberPro – Barber Booking System
+# BarberPro — Salon Booking System
 
-A complete, production-ready mobile application and backend for managing barber shop appointments, user schedules, and real-time chat. The project is split into two parts: a React Native mobile frontend and a Node.js/MongoDB REST API backend.
+A React Native mobile application and Node.js backend for salon appointments, staff workflows and customer communication.
 
-## 📱 Frontend (Mobile App)
+The application separates customer, barber and admin experiences, with a shared MongoDB database and Socket.io messaging.
 
-Built with **React Native** and **Expo Router** (v6), featuring a premium dark luxury theme (`#0D0D0D` and Gold accents).
+## Workflows
 
-### Features (30+ Screens)
-- **3 Distinct Panels**: 
-  - **👤 Customer**: Search barbers, view services, book appointments (4-step flow), manage booking history, and chat.
-  - **✂️ Barber**: Dashboard, availability calendar, accept/reject booking requests, schedule timeline, and view earnings.
-  - **🛡️ Admin**: Comprehensive dashboard, revenue charts, service CRUD, customer CRM, payment history, and shop settings.
-- **Role-Based Authentication**: Seamless navigation between panels based on the logged-in role.
-- **Shared UI Kit**: Customizable components like `Avatar`, `StatusBadge`, `StarRating`, and `BookingCard`.
+| Role | Main workflows |
+| --- | --- |
+| Customer | Browse services and barbers, book appointments, review booking history and chat |
+| Barber | Manage availability, review booking requests, view schedules and earnings |
+| Admin | Manage services, customers, payments and salon settings |
 
-To run the frontend:
-```bash
+Other components include role-based authentication, shared mobile UI components, booking-status updates and review data.
+
+## Technology
+
+| Layer | Stack |
+| --- | --- |
+| Mobile | React Native, Expo, Expo Router, TypeScript |
+| Backend | Node.js, Express, MongoDB / Mongoose |
+| Authentication | JWT and bcrypt |
+| Real-time communication | Socket.io |
+| Supporting integrations | Cloudinary and email dependencies are included in the backend |
+
+## Local setup
+
+Use a Node.js version compatible with the included dependencies, a MongoDB instance, and an Expo-compatible development environment.
+
+### 1. Install the backend
+
+~~~bash
+git clone https://github.com/ehsanshahid522/booking_system.git
+cd booking_system/Backend
+npm install
+~~~
+
+Create `Backend/.env` with your own configuration:
+
+| Variable | Purpose |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string |
+| `JWT_SECRET` | Authentication signing secret |
+| `JWT_EXPIRES_IN` | Token lifetime configuration |
+| `PORT` | API port; the server defaults to 5000 |
+| `NODE_ENV` | Runtime environment |
+
+Configure any additional services you intend to use according to their backend implementation. Keep real credentials out of Git.
+
+~~~bash
+npm run dev
+~~~
+
+### 2. Install and start the mobile app
+
+In a second terminal, from the repository root:
+
+~~~bash
 cd Frontend
 npm install
+~~~
+
+Set `EXPO_PUBLIC_API_URL` in `Frontend/.env` to the API address reachable from your device. For a client running on the same computer as a backend on port 5000:
+
+~~~dotenv
+EXPO_PUBLIC_API_URL=http://127.0.0.1:5000/api
+~~~
+
+**Physical phone:** replace `127.0.0.1` with your computer's reachable network address. Match the port to your backend. The fallback in `Frontend/api/client.ts` uses port 5005, so configure this value explicitly when using the backend's default port 5000.
+
+~~~bash
 npx expo start
-```
+~~~
 
-## ⚙️ Backend (REST API)
+## Backend scripts
 
-A robust **Node.js** and **Express.js** API using **MongoDB** for data persistence.
+Run these inside `Backend/`:
 
-### Features
-- **Authentication**: JWT-based auth with bcrypt password hashing.
-- **9 Mongoose Models**: User, Barber, Customer, Booking, Service, Message, Notification, Payment, Review.
-- **Real-time Engine**: **Socket.io** integration for:
-  - Live chat messaging and typing indicators.
-  - Real-time booking status updates (From Barber to Customer).
-  - Admin broadcast notifications.
-- **Data Integrity**: Pre/Post save hooks in Mongoose (e.g., automatically calculating average barber ratings when a new review is submitted).
-- **Security**: Protected routes, role-based access control, global error trapping, and helmet integration.
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the server with nodemon |
+| `npm start` | Start the Node.js server |
+| `npm test` | Run the included Node.js tests |
 
-To run the backend:
-```bash
-cd Backend
-npm install
-npm run dev
-```
-*(Requires a MongoDB instance running on `localhost:27017` or configured via `.env`)*
+## Repository guide
 
-## 🛠️ Tech Stack
-- **Frontend**: React Native, Expo, Expo Router, Async Storage.
-- **Backend**: Node.js, Express, MongoDB, Mongoose, Socket.io, JWT.
-- **Design Elements**: Custom dark/gold color palette.
+| Location | Purpose |
+| --- | --- |
+| `Frontend/app/` | Screens and navigation |
+| `Frontend/components/` | Reusable UI |
+| `Frontend/api/client.ts` | API client and base URL |
+| `Frontend/context/` | Shared application state |
+| `Backend/src/controllers/` | Request handling |
+| `Backend/src/models/` | MongoDB data models |
+| `Backend/src/routes/` | API routes |
+| `Backend/src/socket/` | Real-time communication |
+| `Backend/tests/` | Backend tests |
+| `Backend/server.js` | Server entry point |
 
----
-*Created as a comprehensive solution for modern barber shops to manage their digital presence, improve customer communication, and streamline scheduling.*
+## Contact
+
+[Ehsan Shahid](https://ehsanshahid.online/) · [LinkedIn](https://www.linkedin.com/in/chehsanshahid/) · [Email](mailto:ehsanshahid522@gmail.com)
