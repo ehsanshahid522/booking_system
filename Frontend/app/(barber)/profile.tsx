@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'rea
 import { useAuth } from '@/context/AuthContext';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
 import Avatar from '@/components/Avatar';
-import apiClient from '@/api/client';
+import { barberService } from '@/services';
 
 export default function BarberProfileScreen() {
   const { user, logout } = useAuth();
@@ -16,7 +16,7 @@ export default function BarberProfileScreen() {
     if (newStatus === status) return;
     setUpdating(true);
     try {
-      await apiClient.put('/barbers/status', { status: newStatus });
+      await barberService.updateStatus(newStatus);
       setStatus(newStatus);
       Alert.alert('Status Updated', `You are now ${newStatus.replace('_', ' ')}`);
     } catch (e: any) {

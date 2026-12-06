@@ -1,82 +1,30 @@
-import Message from '../models/Message.js';
-import ApiResponse from '../utils/ApiResponse.js';
-import ApiError from '../utils/ApiError.js';
-import asyncHandler from '../middleware/asyncHandler.js';
+import BaseController from '../core/BaseController.js';
+import messageService from '../services/MessageService.js';
 
-// @desc    Send a message
-// @route   POST /api/messages
-// @access  Private
-export const sendMessage = asyncHandler(async (req, res) => {
-  const { receiverId, text, bookingId } = req.body;
-
-  const message = await Message.create({
-    sender: req.user._id,
-    receiver: receiverId,
-    bookingId,
-    text
+/**
+ * MessageController handles chat messaging and conversation queries.
+ */
+class MessageController extends BaseController {
+  sendMessage = this.handle(async (req, res) => {
+    const message = await messageService.sendMessage(
+      req.user._id,
+      req.body,
+      req.app.get('io')
+    );
+    this.created(res, 'Message sent', { message });
   });
 
-  await message.populate('sender', 'name avatar role');
-
-  // Real-time send message
-  const io = req.app.get('io');
-  if (io) {
-    io.to(`user_${receiverId}`).emit('receive_message', message);
-  }
-
-  new ApiResponse(res, 201, 'Message sent', { message });
-});
-
-// @desc    Get conversation between two users
-// @route   GET /api/messages/conversation/:userId
-// @access  Private
-export const getConversation = asyncHandler(async (req, res) => {
-  const { userId } = req.params;
-  const currentUserId = req.user._id;
-
-  const messages = await Message.find({
-    $or: [
-      { sender: currentUserId, receiver: userId },
-      { sender: userId, receiver: currentUserId }
-    ]
-  })
-  .populate('sender', 'name avatar role')
-  .sort('createdAt');
-
-  // Mark messages as read
-  await Message.updateMany(
-    { sender: userId, receiver: currentUserId, isRead: false },
-    { $set: { isRead: true } }
-  );
-
-  new ApiResponse(res, 200, 'Conversation fetched', { messages });
-});
-
-// @desc    Get user's recent conversations list
-// @route   GET /api/messages/conversations
-// @access  Private
-export const getConversationsList = asyncHandler(async (req, res) => {
-  const userId = req.user._id;
-  
-  // Find all distinct users the current user has chatted with
-  const messages = await Message.find({
-    $or: [{ sender: userId }, { receiver: userId }]
-  }).sort('-createdAt');
-
-  // Process to get latest message per unique user
-  const conversationsMap = new Map();
-  
-  messages.forEach(msg => {
-    const otherUser = msg.sender.toString() === userId.toString() ? msg.receiver.toString() : msg.sender.toString();
-    if (!conversationsMap.has(otherUser)) {
-      conversationsMap.set(otherUser, msg);
-    }
+  getConversation = this.handle(async (req, res) => {
+    const messages = await messageService.getConversation(req.user._id, req.params.userId);
+    this.ok(res, 'Conversation fetched', { messages });
   });
 
-  const conversations = Array.from(conversationsMap.values());
-  
-  // In a real app we would populate the other user's details manually here 
-  // since aggregate populates are complex
+  getConversationsList = this.handle(async (req, res) => {
+    const conversations = await messageService.getConversationsList(req.user._id);
+    this.ok(res, 'Conversations list fetched', { conversations });
+  });
+}
 
-  new ApiResponse(res, 200, 'Conversations list fetched', { conversations });
-});
+const controller = new MessageController();
+
+export const { sendMessage, getConversation, getConversationsList } = controller;

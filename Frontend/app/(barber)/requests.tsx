@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, RefreshControl } from 'react-native';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
-import apiClient from '@/api/client';
+import { bookingService } from '@/services';
 
 interface Booking {
   _id: string;
@@ -21,11 +21,9 @@ export default function RequestsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  const fetchRequests = useCallback(async () => {
+  const fetchRequests = useCallback(async (force = false) => {
     try {
-      const res = await apiClient.get('/bookings/my');
-      const all: Booking[] = res.data?.data?.bookings || [];
-      // Only pending bookings (not manual_offline)
+      const all: Booking[] = await bookingService.getMyBookings(force);
       setRequests(all.filter(b => b.status === 'pending'));
     } catch (e: any) { 
       console.error('Requests fetch error', e);
@@ -48,8 +46,8 @@ export default function RequestsScreen() {
           onPress: async () => {
             setProcessingId(id);
             try {
-              await apiClient.put(`/bookings/${id}/status`, { status: action });
-              await fetchRequests();
+              await bookingService.updateStatus(id, action);
+              await fetchRequests(true);
               Alert.alert('Done', action === 'confirmed' ? 'Booking confirmed! Customer will be notified.' : 'Booking rejected.');
             } catch (e: any) {
               Alert.alert('Error', e.response?.data?.message || `Could not ${label.toLowerCase()} booking`);

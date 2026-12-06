@@ -9,14 +9,16 @@ const router = express.Router();
 
 router.use(protect, authorize('admin'));
 
-router.get('/dashboard', asyncHandler(async (req, res) => {
-  const totalCustomers = await User.countDocuments({ role: 'customer' });
-  const totalBarbers = await User.countDocuments({ role: 'barber' });
-  const totalBookings = await Booking.countDocuments();
-  const completedBookings = await Booking.countDocuments({ status: 'completed' });
-  const revenue = await Booking.aggregate([
-    { $match: { status: { $in: ['completed', 'confirmed'] } } },
-    { $group: { _id: null, total: { $sum: '$amount' } } }
+router.get('/dashboard', asyncHandler(async (_req, res) => {
+  const [totalCustomers, totalBarbers, totalBookings, completedBookings, revenue] = await Promise.all([
+    User.countDocuments({ role: 'customer' }),
+    User.countDocuments({ role: 'barber' }),
+    Booking.countDocuments(),
+    Booking.countDocuments({ status: 'completed' }),
+    Booking.aggregate([
+      { $match: { status: { $in: ['completed', 'confirmed'] } } },
+      { $group: { _id: null, total: { $sum: '$amount' } } }
+    ])
   ]);
 
   const dashboard = {

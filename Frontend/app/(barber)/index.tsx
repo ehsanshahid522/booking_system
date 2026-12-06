@@ -1,13 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   Modal, FlatList, TextInput, Alert, ActivityIndicator, RefreshControl
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
-import apiClient from '@/api/client';
+import { barberService, bookingService, catalogService } from '@/services';
+import { FormatUtils } from '@/utils/FormatUtils';
 import StatusBadge from '@/components/StatusBadge';
+import { AnimatedCounter, AnimatedEntrance } from '@/components/ui/AnimatedContainer';
+import { AnimatedPulseDot, LuxuryOrbBackdrop } from '@/components/ui/LuxuryGraphics';
+import { AnimatedRadialGauge } from '@/components/charts/AnimatedRadialGauge';
+import { SegmentedDistributionBar } from '@/components/charts/SegmentedDistributionBar';
 
 interface ServiceOption { _id: string; name: string; price: number; duration: number; icon: string; category: string; }
 interface BarberService { service: ServiceOption; customPrice: number; isActive: boolean; _id: string; }
@@ -30,21 +37,16 @@ export default function BarberDashboard() {
 
   const today = new Date().toISOString().split('T')[0];
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (force = false) => {
     try {
-      const [bookingsRes, profileRes, servicesRes] = await Promise.all([
-        apiClient.get('/bookings/my'),
-        apiClient.get(`/barbers/primary`),
-        apiClient.get('/services'),
+      const [allBookings, barberData, gs] = await Promise.all([
+        bookingService.getMyBookings(force),
+        barberService.getPrimary(force),
+        catalogService.getActiveServices(),
       ]);
 
-      const allBookings: Booking[] = bookingsRes.data?.data?.bookings || [];
-      setBookings(allBookings);
-
-      const barberData = profileRes.data?.data?.barber;
+      setBookings(Array.isArray(allBookings) ? allBookings : []);
       if (barberData?.services) setMyServices(barberData.services);
-
-      const gs = servicesRes.data?.data?.services || servicesRes.data?.data || [];
       setGlobalServices(Array.isArray(gs) ? gs : []);
     } catch (e: any) {
       console.error('Dashboard fetch error:', e);
@@ -54,19 +56,39 @@ export default function BarberDashboard() {
     }
   }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => { fetchData(false); }, [fetchData]);
 
-  const todayBookings = bookings.filter(b => b.date && b.date.startsWith(today));
-  const pending = bookings.filter(b => b.status === 'pending');
-  const completed = todayBookings.filter(b => b.status === 'completed');
-  const earnedToday = completed.reduce((s, b) => s + (b.amount || 0), 0);
+  const todayBookings = useMemo(
+    () => bookings.filter(b => b.date && b.date.startsWith(today)),
+    [bookings, today]
+  );
+  const pending = useMemo(
+    () => bookings.filter(b => b.status === 'pending'),
+    [bookings]
+  );
+  const completed = useMemo(
+    () => todayBookings.filter(b => b.status === 'completed'),
+    [todayBookings]
+  );
+  const upcomingToday = useMemo(
+    () => todayBookings.filter(b => b.status === 'confirmed').length,
+    [todayBookings]
+  );
+  const earnedToday = useMemo(
+    () => completed.reduce((s, b) => s + (b.amount || 0), 0),
+    [completed]
+  );
+  const todayCompletionPct = useMemo(
+    () => FormatUtils.percentage(completed.length, todayBookings.length),
+    [completed.length, todayBookings.length]
+  );
 
   const handleStatusToggle = async (newStatus: 'available' | 'busy' | 'off_duty') => {
     try {
       setUpdatingStatus(true);
-      await apiClient.put('/barbers/status', { status: newStatus });
+      await barberService.updateStatus(newStatus);
       if (refreshUser) await refreshUser();
-      fetchData();
+      fetchData(true);
       Alert.alert('Status Updated', `Salon is now ${newStatus.replace('_', ' ').toUpperCase()}`);
     } catch {
       Alert.alert('Error', 'Could not update status');
@@ -77,9 +99,9 @@ export default function BarberDashboard() {
 
   const handleAccept = async (id: string) => {
     try {
-      await apiClient.put(`/bookings/${id}/status`, { status: 'confirmed' });
+      await bookingService.updateStatus(id, 'confirmed');
       Alert.alert('Accepted', 'Booking confirmed!');
-      fetchData();
+      fetchData(true);
     } catch { Alert.alert('Error', 'Could not accept booking'); }
   };
 
@@ -88,8 +110,8 @@ export default function BarberDashboard() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Decline', style: 'destructive', onPress: async () => {
         try {
-          await apiClient.put(`/bookings/${id}/status`, { status: 'cancelled' });
-          fetchData();
+          await bookingService.updateStatus(id, 'cancelled');
+          fetchData(true);
         } catch { Alert.alert('Error', 'Could not decline booking'); }
       }},
     ]);
@@ -102,7 +124,7 @@ export default function BarberDashboard() {
     }
     setSavingService(true);
     try {
-      await apiClient.put('/barbers/services', {
+      await barberService.updateServicePricing({
         serviceId: selectedService._id,
         customPrice: parseFloat(customPrice),
       });
@@ -120,7 +142,7 @@ export default function BarberDashboard() {
       setShowAddService(false);
       setSelectedService(null);
       setCustomPrice('');
-      fetchData();
+      fetchData(true);
     } catch (e: any) {
       Alert.alert('Error', e.response?.data?.message || 'Failed to add service');
     } finally {
@@ -138,26 +160,41 @@ export default function BarberDashboard() {
 
   const shopName = user?.shopName || 'Ehsan Salon';
   const shopStatus = user?.status || 'available';
+  const statusColor = shopStatus === 'available' ? Colors.success : shopStatus === 'busy' ? Colors.warning : Colors.error;
 
   return (
     <ScrollView
       style={styles.container}
       showsVerticalScrollIndicator={false}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchData(); }} tintColor={Colors.gold} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchData(true); }} tintColor={Colors.gold} />}
     >
-      {/* Admin Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Salon Admin Panel 💈</Text>
-          <Text style={styles.name}>{shopName}</Text>
-          <Text style={styles.shopName}>📍 142 Oxford Street, London W1D 1LU, UK</Text>
+      {/* Luxury Salon Header */}
+      <LinearGradient
+        colors={[Colors.goldDark + '38', Colors.card, Colors.background]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.headerBanner}
+      >
+        <LuxuryOrbBackdrop />
+        <View style={styles.header}>
+          <View>
+            <View style={styles.adminPill}>
+              <MaterialCommunityIcons name="crown" size={12} color={Colors.goldLight} />
+              <Text style={styles.greeting}>SALON COMMAND CENTER</Text>
+            </View>
+            <Text style={styles.name}>{shopName}</Text>
+            <Text style={styles.shopName}>📍 142 Oxford Street, London W1D 1LU, UK</Text>
+          </View>
         </View>
-      </View>
+      </LinearGradient>
 
       {/* Live Salon Status Toggle Box */}
       <View style={styles.statusToggleCard}>
         <View style={styles.statusHeaderRow}>
-          <Text style={styles.statusTitle}>Salon Status</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <AnimatedPulseDot color={statusColor} size={8} />
+            <Text style={styles.statusTitle}>Salon Status</Text>
+          </View>
           <StatusBadge status={shopStatus} />
         </View>
         <Text style={styles.statusSub}>Toggle your salon availability for client bookings:</Text>
@@ -177,21 +214,47 @@ export default function BarberDashboard() {
         </View>
       </View>
 
-      {/* KPI Cards in £ GBP */}
-      <View style={styles.kpiRow}>
-        {[
-          { label: 'Today Done', value: completed.length.toString(), icon: '✅', color: Colors.success },
-          { label: 'Upcoming', value: todayBookings.filter(b => b.status === 'confirmed').length.toString(), icon: '⏳', color: Colors.info },
-          { label: 'Requests', value: pending.length.toString(), icon: '📩', color: Colors.warning },
-          { label: 'Earned Today', value: `£${earnedToday.toLocaleString()}`, icon: '💰', color: Colors.gold },
-        ].map(kpi => (
-          <View key={kpi.label} style={styles.kpiCard}>
-            <Text style={styles.kpiIcon}>{kpi.icon}</Text>
-            <Text style={[styles.kpiValue, { color: kpi.color }]}>{kpi.value}</Text>
-            <Text style={styles.kpiLabel}>{kpi.label}</Text>
+      {/* Animated KPI Cards in £ GBP */}
+      <AnimatedEntrance delay={60}>
+        <View style={styles.kpiRow}>
+          {[
+            { label: 'Today Done', value: completed.length, prefix: '', icon: '✅', color: Colors.success },
+            { label: 'Upcoming', value: upcomingToday, prefix: '', icon: '⏳', color: Colors.info },
+            { label: 'Requests', value: pending.length, prefix: '', icon: '📩', color: Colors.warning },
+            { label: 'Earned Today', value: earnedToday, prefix: '£', icon: '💰', color: Colors.gold },
+          ].map(kpi => (
+            <View key={kpi.label} style={styles.kpiCard}>
+              <Text style={styles.kpiIcon}>{kpi.icon}</Text>
+              <AnimatedCounter value={kpi.value} prefix={kpi.prefix} style={[styles.kpiValue, { color: kpi.color }]} />
+              <Text style={styles.kpiLabel}>{kpi.label}</Text>
+            </View>
+          ))}
+        </View>
+      </AnimatedEntrance>
+
+      {/* Graphical Today Snapshot: Radial Gauge + Pipeline Split */}
+      <AnimatedEntrance delay={110}>
+        <View style={styles.visualPanel}>
+          <AnimatedRadialGauge
+            percentage={todayCompletionPct}
+            size={98}
+            strokeWidth={9}
+            color={Colors.goldLight}
+            label="Today Completion"
+            subLabel={`${completed.length} of ${todayBookings.length} slots`}
+          />
+          <View style={styles.visualPanelRight}>
+            <SegmentedDistributionBar
+              title="Live Queue Mix"
+              segments={[
+                { label: 'Done', value: completed.length, color: Colors.success },
+                { label: 'Confirmed', value: upcomingToday, color: Colors.info },
+                { label: 'Pending', value: pending.length, color: Colors.warning }
+              ]}
+            />
           </View>
-        ))}
-      </View>
+        </View>
+      </AnimatedEntrance>
 
       {/* Salon Services */}
       <View style={styles.sectionHeader}>
@@ -353,8 +416,10 @@ export default function BarberDashboard() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  header: { paddingHorizontal: Spacing.lg, paddingTop: 56, paddingBottom: Spacing.md },
-  greeting: { color: Colors.textSecondary, fontSize: 13 },
+  headerBanner: { paddingTop: 48, paddingBottom: Spacing.sm, marginBottom: Spacing.sm, overflow: 'hidden' },
+  header: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.sm },
+  adminPill: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
+  greeting: { color: Colors.goldLight, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
   name: { color: Colors.text, fontSize: 24, fontWeight: '800', marginTop: 2 },
   shopName: { color: Colors.gold, fontSize: 13, marginTop: 4 },
 
@@ -368,7 +433,9 @@ const styles = StyleSheet.create({
   statusBtnText: { color: Colors.textMuted, fontSize: 12, fontWeight: '700' },
   statusBtnTextActive: { color: Colors.gold },
 
-  kpiRow: { flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.lg },
+  kpiRow: { flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.md },
+  visualPanel: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, marginHorizontal: Spacing.lg, backgroundColor: Colors.card, borderRadius: Radius.lg, padding: Spacing.md, borderWidth: 1, borderColor: Colors.border, marginBottom: Spacing.lg },
+  visualPanelRight: { flex: 1 },
   kpiCard: { flex: 1, backgroundColor: Colors.card, borderRadius: Radius.md, padding: Spacing.sm, alignItems: 'center', gap: 3, borderWidth: 1, borderColor: Colors.border },
   kpiIcon: { fontSize: 18 },
   kpiValue: { fontSize: 13, fontWeight: '800' },

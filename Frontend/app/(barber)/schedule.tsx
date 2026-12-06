@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
 import { useAuth } from '@/context/AuthContext';
-import apiClient from '@/api/client';
+import { barberService, bookingService } from '@/services';
 
 interface Booking {
   _id: string;
@@ -76,15 +76,13 @@ export default function ScheduleScreen() {
     return d.toISOString().split('T')[0];
   };
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (force = false) => {
     try {
-      const [bookingsRes, profileRes] = await Promise.all([
-        apiClient.get('/bookings/my'),
-        apiClient.get('/barbers/primary'),
+      const [bData, barber] = await Promise.all([
+        bookingService.getMyBookings(force),
+        barberService.getPrimary(force),
       ]);
-      const bData = bookingsRes.data?.data?.bookings || [];
-      setBookings(bData);
-      const barber = profileRes.data?.data?.barber;
+      setBookings(Array.isArray(bData) ? bData : []);
       if (barber?.workingHours) setWorkingHours(barber.workingHours);
       if (barber?.services) setMyServices(barber.services);
     } catch (e: any) { 
@@ -103,8 +101,8 @@ export default function ScheduleScreen() {
 
   const handleMarkComplete = async (id: string) => {
     try {
-      await apiClient.put(`/bookings/${id}/status`, { status: 'completed' });
-      fetchData();
+      await bookingService.updateStatus(id, 'completed');
+      fetchData(true);
     } catch { Alert.alert('Error', 'Could not mark as complete'); }
   };
 
@@ -122,18 +120,18 @@ export default function ScheduleScreen() {
     }
     setSavingManual(true);
     try {
-      await apiClient.post('/bookings', {
-        barberId: user?._id,
+      await bookingService.create({
+        barberId: user?._id || '',
         serviceId: manualService.service._id,
         date: selectedDate,
         startTime: manualSlot,
         endTime: manualSlot,
         notes: `Offline Client: ${manualClient}`,
         status: 'manual_offline',
-      });
+      } as any);
       Alert.alert('Success', 'Slot blocked for walk-in client!');
       setShowManualModal(false);
-      fetchData();
+      fetchData(true);
     } catch (e: any) {
       Alert.alert('Error', e.response?.data?.message || 'Failed to block slot');
     } finally { setSavingManual(false); }

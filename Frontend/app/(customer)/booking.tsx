@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, TextInput } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, TextInput, ActivityIndicator } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
-import apiClient from '@/api/client';
+import { barberService, bookingService, catalogService } from '@/services';
 
-const TIME_SLOTS = ['09:00 AM', '10:00 AM', '11:00 AM', '11:30 AM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'];
+const FALLBACK_SLOTS = ['09:00 AM', '10:00 AM', '11:00 AM', '11:30 AM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM', '06:00 PM'];
 const STEPS = ['Service', 'Date & Time', 'Confirm'];
 
 function getNext7Days() {
@@ -28,23 +28,24 @@ export default function BookingScreen() {
   const [selectedSlot, setSelectedSlot] = useState('');
   const [notes, setNotes] = useState('');
   const [services, setServices] = useState<any[]>([]);
+  const [slots, setSlots] = useState<{ time: string; isAvailable: boolean }[]>(
+    FALLBACK_SLOTS.map(time => ({ time, isAvailable: true }))
+  );
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     async function loadData() {
       try {
-        const [barberRes, servicesRes] = await Promise.all([
-          apiClient.get(params.barberId ? `/barbers/${params.barberId}` : '/barbers/primary'),
-          apiClient.get('/services')
+        const [bRes, sRes] = await Promise.all([
+          params.barberId ? barberService.getById(params.barberId) : barberService.getPrimary(),
+          catalogService.getActiveServices()
         ]);
-        const bRes = barberRes?.data?.data?.barber || barberRes?.data?.data;
-        const sRes = servicesRes?.data?.data?.services || servicesRes?.data?.data || [];
-        
+
         setPrimaryBarber(bRes || null);
         setServices(Array.isArray(sRes) ? sRes : []);
-        
-        // Default to first service if none selected
+
         if (!params.serviceId && Array.isArray(sRes) && sRes.length > 0) {
           setSelectedService(sRes[0]._id);
         }
@@ -57,6 +58,24 @@ export default function BookingScreen() {
     }
     loadData();
   }, [params.barberId, params.serviceId]);
+
+  useEffect(() => {
+    async function loadSlots() {
+      if (!primaryBarber?._id || !selectedDate) return;
+      try {
+        setLoadingSlots(true);
+        const res = await bookingService.getAvailableSlots(primaryBarber._id, selectedDate);
+        if (Array.isArray(res?.slots) && res.slots.length > 0) {
+          setSlots(res.slots);
+        }
+      } catch {
+        setSlots(FALLBACK_SLOTS.map(time => ({ time, isAvailable: true })));
+      } finally {
+        setLoadingSlots(false);
+      }
+    }
+    loadSlots();
+  }, [primaryBarber?._id, selectedDate]);
 
   const days = getNext7Days();
   const safeServices = Array.isArray(services) ? services : [];
@@ -82,7 +101,7 @@ export default function BookingScreen() {
     }
     try {
       setSubmitting(true);
-      await apiClient.post('/bookings', {
+      await bookingService.create({
         barberId: primaryBarber._id,
         serviceId: svc._id,
         date: selectedDate,
@@ -187,19 +206,34 @@ export default function BookingScreen() {
             </ScrollView>
 
             <Text style={styles.stepTitle}>Select Time Slot</Text>
-            <View style={styles.slotsGrid}>
-              {TIME_SLOTS.map(slot => (
-                <TouchableOpacity
-                  key={slot}
-                  style={[styles.slotChip, selectedSlot === slot && styles.slotActive]}
-                  onPress={() => setSelectedSlot(slot)}
-                >
-                  <Text style={[styles.slotText, selectedSlot === slot && { color: Colors.black }]}>
-                    {slot}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            {loadingSlots ? (
+              <ActivityIndicator color={Colors.gold} style={{ marginVertical: Spacing.md }} />
+            ) : (
+              <View style={styles.slotsGrid}>
+                {slots.map(slot => (
+                  <TouchableOpacity
+                    key={slot.time}
+                    style={[
+                      styles.slotChip,
+                      selectedSlot === slot.time && styles.slotActive,
+                      !slot.isAvailable && styles.slotDisabled
+                    ]}
+                    onPress={() => slot.isAvailable && setSelectedSlot(slot.time)}
+                    disabled={!slot.isAvailable}
+                  >
+                    <Text
+                      style={[
+                        styles.slotText,
+                        selectedSlot === slot.time && { color: Colors.black },
+                        !slot.isAvailable && { color: Colors.textMuted, textDecorationLine: 'line-through' }
+                      ]}
+                    >
+                      {slot.time}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
         )}
 
@@ -300,6 +334,7 @@ const styles = StyleSheet.create({
   slotsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   slotChip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.sm, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border },
   slotActive: { backgroundColor: Colors.gold, borderColor: Colors.gold },
+  slotDisabled: { opacity: 0.4, backgroundColor: Colors.surface },
   slotText: { color: Colors.text, fontSize: 13, fontWeight: '600' },
   summaryCard: { backgroundColor: Colors.card, borderRadius: Radius.md, padding: Spacing.md, borderWidth: 1, borderColor: Colors.border, gap: 10, marginBottom: Spacing.lg },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between' },

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator
 import { useRouter } from 'expo-router';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
 import { BookingStatus } from '@/constants/types';
-import apiClient from '@/api/client';
+import { bookingService } from '@/services';
 import BookingCard from '@/components/BookingCard';
 
 const TABS: { label: string; statuses: BookingStatus[] }[] = [
@@ -19,10 +19,10 @@ export default function MyBookingsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchBookings = useCallback(async () => {
+  const fetchBookings = useCallback(async (force = false) => {
     try {
-      const res = await apiClient.get('/bookings/my');
-      setBookings(res.data?.data?.bookings || []);
+      const data = await bookingService.getMyBookings(force);
+      setBookings(data);
     } catch (e: any) {
       console.error('Fetch bookings error:', e);
       Alert.alert('Error', e.response?.data?.message || 'Could not fetch bookings');
@@ -38,7 +38,7 @@ export default function MyBookingsScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchBookings();
+    fetchBookings(true);
   };
 
   const filtered = bookings.filter(b => TABS[activeTab].statuses.includes(b.status));

@@ -1,54 +1,31 @@
-import Service from '../models/Service.js';
-import ApiResponse from '../utils/ApiResponse.js';
-import ApiError from '../utils/ApiError.js';
-import asyncHandler from '../middleware/asyncHandler.js';
+import BaseController from '../core/BaseController.js';
+import catalogService from '../services/CatalogService.js';
 
-// @desc    Get all active services
-// @route   GET /api/services
-// @access  Public
-export const getServices = asyncHandler(async (req, res) => {
-  const services = await Service.find({ isActive: true });
-  new ApiResponse(res, 200, 'Services fetched successfully', { services });
-});
+/**
+ * ServiceController manages salon service catalog endpoints.
+ */
+class ServiceController extends BaseController {
+  getServices = this.handle(async (_req, res) => {
+    const services = await catalogService.getActiveServices();
+    this.ok(res, 'Services fetched successfully', { services });
+  });
 
-// @desc    Create a new service
-// @route   POST /api/services
-// @access  Private (Admin)
-export const createService = asyncHandler(async (req, res) => {
-  const service = await Service.create(req.body);
-  new ApiResponse(res, 201, 'Service created successfully', { service });
-});
+  createService = this.handle(async (req, res) => {
+    const service = await catalogService.createService(req.body);
+    this.created(res, 'Service created successfully', { service });
+  });
 
-// @desc    Update a service
-// @route   PUT /api/services/:id
-// @access  Private (Admin)
-export const updateService = asyncHandler(async (req, res) => {
-  const service = await Service.findByIdAndUpdate(
-    req.params.id,
-    req.body,
-    { returnDocument: 'after', runValidators: true }
-  );
+  updateService = this.handle(async (req, res) => {
+    const service = await catalogService.updateService(req.params.id, req.body);
+    this.ok(res, 'Service updated successfully', { service });
+  });
 
-  if (!service) {
-    throw new ApiError(404, 'Service not found');
-  }
+  deleteService = this.handle(async (req, res) => {
+    await catalogService.softDeleteService(req.params.id);
+    this.ok(res, 'Service deleted successfully');
+  });
+}
 
-  new ApiResponse(res, 200, 'Service updated successfully', { service });
-});
+const controller = new ServiceController();
 
-// @desc    Delete (soft delete) a service
-// @route   DELETE /api/services/:id
-// @access  Private (Admin)
-export const deleteService = asyncHandler(async (req, res) => {
-  const service = await Service.findByIdAndUpdate(
-    req.params.id,
-    { isActive: false },
-    { returnDocument: 'after' }
-  );
-
-  if (!service) {
-    throw new ApiError(404, 'Service not found');
-  }
-
-  new ApiResponse(res, 200, 'Service deleted successfully');
-});
+export const { getServices, createService, updateService, deleteService } = controller;

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
 import NotificationItem from '@/components/NotificationItem';
-import apiClient from '@/api/client';
+import { notificationService } from '@/services';
 
 interface NotificationItemData {
   _id: string;
@@ -30,8 +30,8 @@ export default function NotificationsScreen() {
 
   const fetchNotifications = async () => {
     try {
-      const res = await apiClient.get('/notifications');
-      setNotifs(res.data?.data?.notifications || []);
+      const data = await notificationService.getAll();
+      setNotifs(data);
     } catch (error: any) {
       console.error('Notifications fetch error:', error);
       Alert.alert('Error', error.response?.data?.message || 'Could not load notifications');
@@ -48,7 +48,7 @@ export default function NotificationsScreen() {
 
   async function markAllRead() {
     try {
-      await apiClient.put('/notifications/read-all');
+      await notificationService.markAllAsRead();
       setNotifs(prev => prev.map(item => ({ ...item, isRead: true })));
     } catch (error: any) {
       Alert.alert('Error', error.response?.data?.message || 'Could not mark notifications as read');
@@ -57,7 +57,7 @@ export default function NotificationsScreen() {
 
   async function handleNotificationPress(id: string) {
     try {
-      await apiClient.put(`/notifications/${id}/read`);
+      await notificationService.markAsRead(id);
       setNotifs(prev => prev.map(item => item._id === id ? { ...item, isRead: true } : item));
     } catch (error: any) {
       console.error('Mark notification read error:', error);

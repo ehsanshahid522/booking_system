@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
-import apiClient from '@/api/client';
+import { barberService } from '@/services';
 import BarberCard from '@/components/BarberCard';
 
 export default function BarbersScreen() {
@@ -14,8 +14,7 @@ export default function BarbersScreen() {
   useEffect(() => {
     async function fetchBarbers() {
       try {
-        const res = await apiClient.get('/barbers');
-        const data = res.data?.data?.barbers || res.data?.data || [];
+        const data = await barberService.getAll();
         setBarbers(Array.isArray(data) ? data : []);
       } catch (error: any) {
         console.error('Failed to fetch barbers', error);

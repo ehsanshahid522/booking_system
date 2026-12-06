@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingVi
 import { useRouter } from 'expo-router';
 import { Colors } from '@/constants/Colors';
 import { useAuth } from '@/context/AuthContext';
-import apiClient from '@/api/client';
+import { barberService } from '@/services';
 
 export default function BarberOnboardingScreen() {
   const router = useRouter();
@@ -27,12 +27,11 @@ export default function BarberOnboardingScreen() {
     setErrorVar('');
 
     try {
-      // Intentionally using the new unified profile route to update shopName
-      const res = await apiClient.put('/barbers/profile', form);
-      
+      const res = await barberService.updateProfile(form);
+
       // Update local auth context to reflect changes
-      if (res.data?.data?.barber) {
-        updateUser(res.data.data.barber);
+      if (res?.barber) {
+        updateUser(res.barber);
       }
       
       router.replace('/(barber)');

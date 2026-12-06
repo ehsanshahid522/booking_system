@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Colors, Spacing, Radius } from '@/constants/Colors';
-import apiClient from '@/api/client';
+import { authService } from '@/services';
 
 export default function ForgotPasswordScreen() {
   const router = useRouter();
@@ -17,7 +17,7 @@ export default function ForgotPasswordScreen() {
 
     try {
       setLoading(true);
-      await apiClient.post('/auth/forgot-password', { email: email.trim() });
+      await authService.forgotPassword(email.trim());
       Alert.alert('✅ Reset Link Sent', `Password reset instructions have been sent to ${email.trim()}`, [
         { text: 'Back to Login', onPress: () => router.replace('/(auth)/login' as any) }
       ]);

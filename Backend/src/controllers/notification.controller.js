@@ -1,44 +1,26 @@
-import Notification from '../models/Notification.js';
-import ApiResponse from '../utils/ApiResponse.js';
-import ApiError from '../utils/ApiError.js';
-import asyncHandler from '../middleware/asyncHandler.js';
+import BaseController from '../core/BaseController.js';
+import notificationService from '../services/NotificationService.js';
 
-// @desc    Get user notifications
-// @route   GET /api/notifications
-// @access  Private
-export const getNotifications = asyncHandler(async (req, res) => {
-  const notifications = await Notification.find({ user: req.user._id })
-    .sort('-createdAt')
-    .limit(50);
+/**
+ * NotificationController handles notification retrieval and read-state updates.
+ */
+class NotificationController extends BaseController {
+  getNotifications = this.handle(async (req, res) => {
+    const notifications = await notificationService.getUserNotifications(req.user._id);
+    this.ok(res, 'Notifications fetched successfully', { notifications });
+  });
 
-  new ApiResponse(res, 200, 'Notifications fetched successfully', { notifications });
-});
+  markAsRead = this.handle(async (req, res) => {
+    const notification = await notificationService.markAsRead(req.params.id, req.user._id);
+    this.ok(res, 'Notification marked as read', { notification });
+  });
 
-// @desc    Mark notification as read
-// @route   PUT /api/notifications/:id/read
-// @access  Private
-export const markAsRead = asyncHandler(async (req, res) => {
-  const notification = await Notification.findOneAndUpdate(
-    { _id: req.params.id, user: req.user._id },
-    { isRead: true },
-    { new: true }
-  );
+  markAllAsRead = this.handle(async (req, res) => {
+    await notificationService.markAllAsRead(req.user._id);
+    this.ok(res, 'All notifications marked as read', null);
+  });
+}
 
-  if (!notification) {
-    throw new ApiError(404, 'Notification not found');
-  }
+const controller = new NotificationController();
 
-  new ApiResponse(res, 200, 'Notification marked as read', { notification });
-});
-
-// @desc    Mark all unread notifications as read
-// @route   PUT /api/notifications/read-all
-// @access  Private
-export const markAllAsRead = asyncHandler(async (req, res) => {
-  await Notification.updateMany(
-    { user: req.user._id, isRead: false },
-    { $set: { isRead: true } }
-  );
-
-  new ApiResponse(res, 200, 'All notifications marked as read', null);
-});
+export const { getNotifications, markAsRead, markAllAsRead } = controller;

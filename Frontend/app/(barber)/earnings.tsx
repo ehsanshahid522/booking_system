@@ -1,138 +1,440 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Colors, Spacing, Radius } from '@/constants/Colors';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Colors, Radius, Spacing } from '@/constants/Colors';
+import { BarberEarningsData, barberService } from '@/services';
+import { FormatUtils } from '@/utils/FormatUtils';
+import { AnimatedCounter, AnimatedEntrance } from '@/components/ui/AnimatedContainer';
+import { LuxuryOrbBackdrop } from '@/components/ui/LuxuryGraphics';
+import { AnimatedBarChart } from '@/components/charts/AnimatedBarChart';
+import { AnimatedRadialGauge } from '@/components/charts/AnimatedRadialGauge';
+import { SegmentedDistributionBar } from '@/components/charts/SegmentedDistributionBar';
+import { StatMetricCard } from '@/components/charts/StatMetricCard';
 
-const WEEK_REVENUE = [
-  { day: 'Mon', amount: 240 },
-  { day: 'Tue', amount: 350 },
-  { day: 'Wed', amount: 290 },
-  { day: 'Thu', amount: 420 },
-  { day: 'Fri', amount: 580 },
-  { day: 'Sat', amount: 650 },
-  { day: 'Sun', amount: 180 },
-];
+type PeriodOption = 'week' | 'month' | 'all';
 
-const TODAY_SCHEDULE = [
-  { id: '1', customerName: 'Oliver Smith', service: 'VIP Full Grooming Package', amount: 65, status: 'completed', time: '10:00 AM' },
-  { id: '2', customerName: 'Jack Williams', service: 'Classic Cut & Styling', amount: 25, status: 'completed', time: '11:30 AM' },
-  { id: '3', customerName: 'Harry Brown', service: 'Hot Towel Shave', amount: 22, status: 'completed', time: '02:00 PM' },
-];
+const WEEKLY_TARGET_GBP = 1500;
 
 export default function EarningsScreen() {
-  const [period, setPeriod] = useState<'week' | 'month'>('week');
-  const total = WEEK_REVENUE.reduce((s, d) => s + d.amount, 0);
-  const maxVal = Math.max(...WEEK_REVENUE.map(d => d.amount));
-  const todayEarned = TODAY_SCHEDULE.filter(s => s.status === 'completed').reduce((s, a) => s + a.amount, 0);
+  const [period, setPeriod] = useState<PeriodOption>('week');
+  const [earnings, setEarnings] = useState<BarberEarningsData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadEarnings = useCallback(async (force = false) => {
+    try {
+      const data = await barberService.getEarnings(force);
+      setEarnings(data);
+    } catch (error) {
+      console.error('Failed to load earnings:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadEarnings(false);
+  }, [loadEarnings]);
+
+  const chartData = useMemo(() => {
+    const breakdown = earnings?.dailyBreakdown || [];
+    return breakdown.map(item => ({
+      label: item.day,
+      value: item.amount || 0,
+      count: item.count || 0
+    }));
+  }, [earnings]);
+
+  const displayedRevenue = useMemo(() => {
+    if (!earnings) return 0;
+    if (period === 'week') return earnings.weekRevenue;
+    if (period === 'month') return earnings.monthRevenue;
+    return earnings.totalRevenue;
+  }, [earnings, period]);
+
+  const completionRate = useMemo(
+    () => FormatUtils.percentage(earnings?.completedAppointments || 0, earnings?.totalAppointments || 0),
+    [earnings]
+  );
+
+  const weeklyGoalPct = useMemo(
+    () => FormatUtils.percentage(earnings?.weekRevenue || 0, WEEKLY_TARGET_GBP),
+    [earnings]
+  );
+
+  const paymentMethodSegments = useMemo(() => {
+    const txs = earnings?.recentTransactions || [];
+    let cardTotal = 0;
+    let cashTotal = 0;
+    let onlineTotal = 0;
+
+    for (const tx of txs) {
+      const method = (tx.paymentMethod || 'cash').toLowerCase();
+      if (method === 'card') cardTotal += tx.amount || 0;
+      else if (method === 'online') onlineTotal += tx.amount || 0;
+      else cashTotal += tx.amount || 0;
+    }
+
+    return [
+      { label: 'Card', value: cardTotal, color: Colors.gold, valueText: FormatUtils.currencyGBP(cardTotal) },
+      { label: 'Cash', value: cashTotal, color: Colors.success, valueText: FormatUtils.currencyGBP(cashTotal) },
+      { label: 'Online', value: onlineTotal, color: Colors.info, valueText: FormatUtils.currencyGBP(onlineTotal) }
+    ];
+  }, [earnings]);
+
+  if (loading) {
+    return (
+      <View style={[styles.container, styles.centered]}>
+        <ActivityIndicator size="large" color={Colors.gold} />
+        <Text style={styles.loadingText}>Loading salon analytics...</Text>
+      </View>
+    );
+  }
+
+  const periodLabel = period === 'week' ? 'Weekly' : period === 'month' ? 'Monthly' : 'All-Time';
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={styles.container}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadEarnings(true);
+          }}
+          tintColor={Colors.gold}
+        />
+      }
+    >
       <View style={styles.header}>
-        <Text style={styles.title}>Salon Earnings (£ GBP)</Text>
+        <View style={styles.headerTopRow}>
+          <View>
+            <Text style={styles.title}>Revenue Analytics</Text>
+            <Text style={styles.subtitle}>Ehsan Salon · Live Financial Telemetry</Text>
+          </View>
+          <View style={styles.headerIconCircle}>
+            <MaterialCommunityIcons name="chart-areaspline" size={22} color={Colors.goldLight} />
+          </View>
+        </View>
         <View style={styles.periodRow}>
-          {(['week', 'month'] as const).map(p => (
-            <TouchableOpacity key={p} style={[styles.periodBtn, period === p && styles.periodBtnActive]} onPress={() => setPeriod(p)}>
-              <Text style={[styles.periodText, period === p && styles.periodTextActive]}>
-                {p === 'week' ? 'This Week' : 'This Month'}
+          {([
+            { key: 'week', label: 'This Week' },
+            { key: 'month', label: 'This Month' },
+            { key: 'all', label: 'All Time' }
+          ] as const).map(p => (
+            <TouchableOpacity
+              key={p.key}
+              style={[styles.periodBtn, period === p.key && styles.periodBtnActive]}
+              onPress={() => setPeriod(p.key)}
+            >
+              <Text style={[styles.periodText, period === p.key && styles.periodTextActive]}>
+                {p.label}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
       </View>
 
-      {/* Total Card */}
-      <View style={styles.totalCard}>
-        <Text style={styles.totalLabel}>{period === 'week' ? 'Weekly' : 'Monthly'} Revenue</Text>
-        <Text style={styles.totalAmount}>£{(period === 'week' ? total : total * 4.3).toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</Text>
-        <View style={styles.totalStats}>
-          <View style={styles.totalStat}>
-            <Text style={styles.totalStatValue}>{period === 'week' ? '42' : '180+'}</Text>
-            <Text style={styles.totalStatLabel}>Appointments</Text>
+      {/* Luxury Revenue Hero Card */}
+      <AnimatedEntrance delay={40}>
+        <LinearGradient
+          colors={[Colors.goldDark + '45', Colors.card, Colors.surface]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.totalCard}
+        >
+          <LuxuryOrbBackdrop />
+          <View style={styles.heroPill}>
+            <MaterialCommunityIcons name="crown" size={13} color={Colors.goldLight} />
+            <Text style={styles.heroPillText}>{periodLabel.toUpperCase()} REVENUE</Text>
           </View>
-          <View style={styles.totalStatDivider} />
-          <View style={styles.totalStat}>
-            <Text style={styles.totalStatValue}>4.9 ★</Text>
-            <Text style={styles.totalStatLabel}>Rating</Text>
+          <AnimatedCounter
+            value={displayedRevenue}
+            prefix="£"
+            style={styles.totalAmount}
+          />
+          <View style={styles.totalStats}>
+            <View style={styles.totalStat}>
+              <AnimatedCounter value={earnings?.totalAppointments || 0} style={styles.totalStatValue} />
+              <Text style={styles.totalStatLabel}>Total Bookings</Text>
+            </View>
+            <View style={styles.totalStatDivider} />
+            <View style={styles.totalStat}>
+              <AnimatedCounter
+                value={earnings?.rating || 0}
+                decimals={1}
+                suffix=" ★"
+                style={styles.totalStatValue}
+              />
+              <Text style={styles.totalStatLabel}>{earnings?.reviewCount || 0} Reviews</Text>
+            </View>
+            <View style={styles.totalStatDivider} />
+            <View style={styles.totalStat}>
+              <AnimatedCounter
+                value={earnings?.todayRevenue || 0}
+                prefix="£"
+                style={styles.totalStatValue}
+              />
+              <Text style={styles.totalStatLabel}>Today</Text>
+            </View>
           </View>
-          <View style={styles.totalStatDivider} />
-          <View style={styles.totalStat}>
-            <Text style={styles.totalStatValue}>£{todayEarned.toLocaleString()}</Text>
-            <Text style={styles.totalStatLabel}>Today</Text>
-          </View>
-        </View>
+        </LinearGradient>
+      </AnimatedEntrance>
+
+      {/* Animated KPI Grid */}
+      <View style={styles.kpiGrid}>
+        <StatMetricCard
+          icon="💷"
+          label="Today Revenue"
+          value={earnings?.todayRevenue || 0}
+          prefix="£"
+          subLabel={`${earnings?.todayCompletedCount || 0} completed today`}
+          accentColor={Colors.gold}
+          delay={80}
+        />
+        <StatMetricCard
+          icon="✅"
+          label="Completed"
+          value={earnings?.completedAppointments || 0}
+          subLabel={`${completionRate}% completion rate`}
+          accentColor={Colors.success}
+          delay={140}
+        />
       </View>
 
-      {/* Bar Chart */}
-      <View style={styles.chartSection}>
-        <Text style={styles.sectionTitle}>Daily Revenue (£)</Text>
-        <View style={styles.chart}>
-          {WEEK_REVENUE.map(d => {
-            const barH = (d.amount / maxVal) * 120;
-            return (
-              <View key={d.day} style={styles.barCol}>
-                <Text style={styles.barAmount}>£{d.amount}</Text>
-                <View style={styles.barWrap}>
-                  <View style={[styles.bar, { height: barH }]} />
+      {/* Dual Animated Radial Donut Gauges */}
+      <AnimatedEntrance delay={160} style={styles.sectionPad}>
+        <View style={styles.gaugesCard}>
+          <View style={styles.gaugesHeader}>
+            <Text style={styles.sectionTitle}>Performance Gauges</Text>
+            <MaterialCommunityIcons name="gauge" size={18} color={Colors.gold} />
+          </View>
+          <View style={styles.gaugesRow}>
+            <AnimatedRadialGauge
+              percentage={completionRate}
+              color={Colors.success}
+              label="Completion Rate"
+              subLabel={`${earnings?.completedAppointments || 0} of ${earnings?.totalAppointments || 0}`}
+            />
+            <AnimatedRadialGauge
+              percentage={weeklyGoalPct}
+              color={Colors.goldLight}
+              label="Weekly Target"
+              subLabel={`${FormatUtils.currencyGBP(earnings?.weekRevenue || 0)} / £${WEEKLY_TARGET_GBP}`}
+            />
+          </View>
+        </View>
+      </AnimatedEntrance>
+
+      {/* Interactive Animated Daily Revenue Bar Chart */}
+      <AnimatedEntrance delay={200} style={styles.sectionPad}>
+        <AnimatedBarChart
+          title="Weekly Daily Revenue (£)"
+          data={chartData}
+        />
+      </AnimatedEntrance>
+
+      {/* Payment Method Graphical Split */}
+      <AnimatedEntrance delay={240} style={styles.sectionPad}>
+        <SegmentedDistributionBar
+          title="Payment Method Split"
+          subtitle="Recent paid visits"
+          segments={paymentMethodSegments}
+        />
+      </AnimatedEntrance>
+
+      {/* Recent Completed Transactions */}
+      <AnimatedEntrance delay={280}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recent Completed Transactions</Text>
+        </View>
+        {(earnings?.recentTransactions || []).length === 0 ? (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>No completed transactions yet.</Text>
+          </View>
+        ) : (
+          (earnings?.recentTransactions || []).map((apt, idx) => (
+            <AnimatedEntrance key={apt.id || `${idx}`} delay={300 + idx * 30}>
+              <View style={styles.payRow}>
+                <View style={styles.txIconWrap}>
+                  <MaterialCommunityIcons
+                    name={(apt.paymentMethod || 'cash') === 'card' ? 'credit-card-outline' : 'cash'}
+                    size={18}
+                    color={Colors.goldLight}
+                  />
                 </View>
-                <Text style={styles.barDay}>{d.day}</Text>
+                <View style={styles.payLeft}>
+                  <Text style={styles.payCustomer}>{apt.customerName}</Text>
+                  <Text style={styles.payService}>
+                    {apt.service} · {(apt.paymentMethod || 'cash').toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.payRight}>
+                  <Text style={styles.payAmount}>+ {FormatUtils.currencyGBP(apt.amount)}</Text>
+                  <Text style={styles.payTime}>{apt.date} · {apt.time}</Text>
+                </View>
               </View>
-            );
-          })}
-        </View>
-      </View>
+            </AnimatedEntrance>
+          ))
+        )}
+      </AnimatedEntrance>
 
-      {/* Recent Payments */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Today&apos;s Completed Transactions</Text>
-      </View>
-      {TODAY_SCHEDULE.map(apt => (
-        <View key={apt.id} style={styles.payRow}>
-          <View style={styles.payLeft}>
-            <Text style={styles.payCustomer}>{apt.customerName}</Text>
-            <Text style={styles.payService}>{apt.service}</Text>
-          </View>
-          <View style={styles.payRight}>
-            <Text style={styles.payAmount}>+ £{apt.amount.toLocaleString()}</Text>
-            <Text style={styles.payTime}>{apt.time}</Text>
-          </View>
-        </View>
-      ))}
-
-      <View style={{ height: 24 }} />
+      <View style={{ height: 32 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
-  header: { paddingHorizontal: Spacing.lg, paddingTop: 56, paddingBottom: Spacing.md, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  title: { color: Colors.text, fontSize: 24, fontWeight: '800', marginBottom: Spacing.sm },
+  centered: { justifyContent: 'center', alignItems: 'center', gap: 10 },
+  loadingText: { color: Colors.textSecondary, fontSize: 13 },
+  header: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 56,
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm
+  },
+  headerIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.gold + '1F',
+    borderWidth: 1,
+    borderColor: Colors.gold + '55',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  title: { color: Colors.text, fontSize: 24, fontWeight: '800' },
+  subtitle: { color: Colors.textSecondary, fontSize: 12, marginTop: 2 },
   periodRow: { flexDirection: 'row', gap: Spacing.sm },
-  periodBtn: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: Radius.full, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border },
+  periodBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border
+  },
   periodBtnActive: { backgroundColor: Colors.gold, borderColor: Colors.gold },
   periodText: { color: Colors.textSecondary, fontSize: 12, fontWeight: '600' },
-  periodTextActive: { color: Colors.black },
-  totalCard: { margin: Spacing.lg, backgroundColor: Colors.goldDark + '22', borderRadius: Radius.lg, padding: Spacing.lg, borderWidth: 1, borderColor: Colors.gold + '55', alignItems: 'center' },
-  totalLabel: { color: Colors.textSecondary, fontSize: 13, marginBottom: Spacing.sm },
-  totalAmount: { color: Colors.gold, fontSize: 36, fontWeight: '900', letterSpacing: 0.5, marginBottom: Spacing.md },
+  periodTextActive: { color: Colors.black, fontWeight: '800' },
+  totalCard: {
+    margin: Spacing.lg,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Colors.gold + '55',
+    alignItems: 'center',
+    overflow: 'hidden'
+  },
+  heroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.gold + '22',
+    borderWidth: 1,
+    borderColor: Colors.gold + '55',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+    marginBottom: Spacing.xs
+  },
+  heroPillText: { color: Colors.goldLight, fontSize: 10, fontWeight: '800', letterSpacing: 0.7 },
+  totalAmount: {
+    color: Colors.goldLight,
+    fontSize: 40,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+    marginBottom: Spacing.md
+  },
   totalStats: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   totalStat: { alignItems: 'center', gap: 3 },
   totalStatValue: { color: Colors.text, fontSize: 16, fontWeight: '800' },
   totalStatLabel: { color: Colors.textMuted, fontSize: 11 },
   totalStatDivider: { width: 1, height: 30, backgroundColor: Colors.border },
-  chartSection: { marginHorizontal: Spacing.lg, marginBottom: Spacing.md },
+  kpiGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm
+  },
+  sectionPad: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.md
+  },
+  gaugesCard: {
+    backgroundColor: Colors.card,
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.border
+  },
+  gaugesHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.md
+  },
+  gaugesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'center'
+  },
   sectionHeader: { paddingHorizontal: Spacing.lg, marginBottom: Spacing.sm },
-  sectionTitle: { color: Colors.text, fontSize: 17, fontWeight: '800', marginBottom: Spacing.sm },
-  chart: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', backgroundColor: Colors.card, borderRadius: Radius.md, padding: Spacing.md, borderWidth: 1, borderColor: Colors.border, height: 180, paddingBottom: 32 },
-  barCol: { flex: 1, alignItems: 'center', position: 'relative' },
-  barAmount: { color: Colors.textMuted, fontSize: 10, marginBottom: 2, position: 'absolute', top: 0 },
-  barWrap: { width: 24, alignItems: 'center', justifyContent: 'flex-end', height: 130 },
-  bar: { width: '100%', backgroundColor: Colors.gold, borderRadius: 4, minHeight: 8 },
-  barDay: { color: Colors.textSecondary, fontSize: 11, fontWeight: '600', position: 'absolute', bottom: 0 },
-  payRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.sm, borderBottomWidth: 1, borderBottomColor: Colors.border },
-  payLeft: {},
+  sectionTitle: { color: Colors.text, fontSize: 16, fontWeight: '800' },
+  emptyBox: {
+    marginHorizontal: Spacing.lg,
+    padding: Spacing.lg,
+    backgroundColor: Colors.card,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center'
+  },
+  emptyText: { color: Colors.textMuted, fontSize: 13 },
+  payRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    gap: Spacing.sm
+  },
+  txIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  payLeft: { flex: 1, paddingRight: Spacing.sm },
   payCustomer: { color: Colors.text, fontSize: 14, fontWeight: '700' },
-  payService: { color: Colors.textSecondary, fontSize: 12 },
+  payService: { color: Colors.textSecondary, fontSize: 12, marginTop: 2 },
   payRight: { alignItems: 'flex-end' },
-  payAmount: { color: Colors.success, fontSize: 14, fontWeight: '700' },
-  payTime: { color: Colors.textMuted, fontSize: 11 },
+  payAmount: { color: Colors.success, fontSize: 14, fontWeight: '800' },
+  payTime: { color: Colors.textMuted, fontSize: 11, marginTop: 2 }
 });
