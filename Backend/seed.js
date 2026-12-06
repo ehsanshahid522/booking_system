@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import Service from './src/models/Service.js';
 import User from './src/models/User.js';
 import Booking from './src/models/Booking.js';
+import Review from './src/models/Review.js';
 
 dotenv.config();
 
@@ -16,6 +17,7 @@ const seedDB = async () => {
     await Service.deleteMany();
     await User.deleteMany();
     await Booking.deleteMany();
+    await Review.deleteMany();
 
     // 1. Create Services with UK £ Pricing
     const serviceData = [
@@ -48,7 +50,7 @@ const seedDB = async () => {
       specialization: 'Master Barber & Luxury Grooming',
       experience: 9,
       rating: 4.9,
-      reviewCount: 148,
+      reviewCount: 6,
       status: 'available',
       workingHours: '09:00 AM - 08:00 PM',
       breakTime: '01:00 PM - 02:00 PM',
@@ -69,7 +71,7 @@ const seedDB = async () => {
       specialization: 'Master Barber',
       experience: 9,
       rating: 4.9,
-      reviewCount: 148,
+      reviewCount: 6,
       status: 'available',
       workingHours: '09:00 AM - 08:00 PM',
       daysAvailable: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -87,7 +89,7 @@ const seedDB = async () => {
       specialization: 'Beard Specialist',
       experience: 6,
       rating: 4.8,
-      reviewCount: 94,
+      reviewCount: 4,
       status: 'available',
       workingHours: '09:00 AM - 08:00 PM',
       daysAvailable: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
@@ -118,55 +120,88 @@ const seedDB = async () => {
     const bookingData = [];
     const timeSlots = ['09:30 AM', '10:30 AM', '11:30 AM', '02:30 PM', '03:30 PM', '04:30 PM', '05:30 PM', '06:30 PM'];
 
-    // Past bookings
+    // Past completed bookings (15 bookings across past 10 days)
     for (let i = 0; i < 15; i++) {
-      const randomCustomer = customers[Math.floor(Math.random() * customers.length)];
-      const randomService = services[Math.floor(Math.random() * services.length)];
-      const randomSlot = timeSlots[Math.floor(Math.random() * timeSlots.length)];
-      
-      const bookingDate = new Date(Date.now() - (Math.random() * 10 * 24 * 60 * 60 * 1000));
-      bookingDate.setHours(0, 0, 0, 0);
-      
+      const customer = customers[i % customers.length];
+      const service = services[i % services.length];
+      const slot = timeSlots[i % timeSlots.length];
+
+      const d = new Date(Date.now() - ((i + 1) * 18 * 60 * 60 * 1000));
+      const dateStr = d.toISOString().split('T')[0];
+
       bookingData.push({
-        customer: randomCustomer._id,
+        customer: customer._id,
         barber: primaryBarber._id,
-        service: randomService._id,
-        date: bookingDate,
-        startTime: randomSlot,
+        service: service._id,
+        date: dateStr,
+        startTime: slot,
         endTime: '12:00 PM',
         status: 'completed',
-        amount: randomService.price,
+        paymentStatus: 'paid',
+        paymentMethod: i % 3 === 0 ? 'card' : 'cash',
+        amount: service.price,
         notes: 'Excellent cut as always!'
       });
     }
 
-    // Today & Upcoming bookings
+    // Today & Upcoming bookings (8 bookings)
+    const todayStr = new Date().toISOString().split('T')[0];
     for (let i = 0; i < 8; i++) {
-      const randomCustomer = customers[Math.floor(Math.random() * customers.length)];
-      const randomService = services[Math.floor(Math.random() * services.length)];
-      const randomSlot = timeSlots[i % timeSlots.length];
+      const customer = customers[(i + 4) % customers.length];
+      const service = services[i % services.length];
+      const slot = timeSlots[i % timeSlots.length];
 
       const isToday = i < 4;
-      const bookingDate = isToday 
-        ? new Date() 
-        : new Date(Date.now() + ((i - 3) * 24 * 60 * 60 * 1000));
-      bookingDate.setHours(0, 0, 0, 0);
+      const bDate = isToday 
+        ? todayStr 
+        : new Date(Date.now() + ((i - 2) * 24 * 60 * 60 * 1000)).toISOString().split('T')[0];
 
       bookingData.push({
-        customer: randomCustomer._id,
+        customer: customer._id,
         barber: primaryBarber._id,
-        service: randomService._id,
-        date: bookingDate,
-        startTime: randomSlot,
+        service: service._id,
+        date: bDate,
+        startTime: slot,
         endTime: '01:00 PM',
         status: i % 2 === 0 ? 'confirmed' : 'pending',
-        amount: randomService.price,
-        notes: 'Customer requested sharp fade'
+        paymentStatus: i === 0 ? 'paid' : 'unpaid',
+        paymentMethod: 'cash',
+        amount: service.price,
+        notes: 'Customer requested sharp skin fade with neat outline'
       });
     }
 
-    await Booking.insertMany(bookingData);
+    const createdBookings = await Booking.insertMany(bookingData);
     console.log('23 Sample Bookings seeded for Ehsan Salon');
+
+    // 5. Seed Authentic Reviews for Completed Bookings
+    const completedBookings = createdBookings.filter(b => b.status === 'completed');
+    const sampleComments = [
+      { rating: 5, comment: 'Best skin fade in central London! Premium service, hot towel and espresso were fantastic.' },
+      { rating: 5, comment: 'Punctual, super clean salon on Oxford Street, and immaculate beard sculpting.' },
+      { rating: 5, comment: 'Ehsan is a true master barber. The VIP full grooming package is worth every penny!' },
+      { rating: 4, comment: 'Great haircut and sharp line-up. Friendly staff and stylish luxury vibe.' },
+      { rating: 5, comment: 'Top-tier luxury experience. Traditional hot towel shave was relaxing and very thorough.' },
+      { rating: 5, comment: 'Found my permanent barber in London. High precision scissors work and flawless fade.' }
+    ];
+
+    const reviewData = [];
+    for (let i = 0; i < Math.min(completedBookings.length, sampleComments.length); i++) {
+      const bk = completedBookings[i];
+      reviewData.push({
+        booking: bk._id,
+        customer: bk.customer,
+        barber: bk.barber,
+        rating: sampleComments[i].rating,
+        comment: sampleComments[i].comment
+      });
+    }
+
+    await Review.insertMany(reviewData);
+    console.log(`${reviewData.length} Authentic Reviews seeded`);
+
+    // Recalculate average rating
+    await Review.calculateAvgRating(primaryBarber._id);
 
     console.log('\n' + '='.repeat(50));
     console.log('EHSAN SALON MASTER SEED COMPLETE');

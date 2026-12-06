@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import Booking from '../models/Booking.js';
 import ApiResponse from '../utils/ApiResponse.js';
 import ApiError from '../utils/ApiError.js';
 import asyncHandler from '../middleware/asyncHandler.js';
@@ -159,3 +160,116 @@ export const updateBarberStatus = asyncHandler(async (req, res) => {
 
   new ApiResponse(res, 200, 'Status updated successfully', { barber });
 });
+
+// @desc    Get barber earnings & business analytics
+// @route   GET /api/barbers/earnings
+// @access  Private (Barber)
+export const getBarberEarnings = asyncHandler(async (req, res) => {
+  const barberId = req.user._id;
+
+  const allBookings = await Booking.find({ barber: barberId })
+    .populate('customer', 'name phone email avatar')
+    .populate('service', 'name price duration icon')
+    .sort('-createdAt');
+
+  const toLocalDateStr = (d) => {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const now = new Date();
+  const todayStr = toLocalDateStr(now);
+
+  // Calculate start of current week (Monday)
+  const dayOfWeek = now.getDay();
+  const diffToMon = (dayOfWeek + 6) % 7;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() - diffToMon);
+  monday.setHours(0, 0, 0, 0);
+  const mondayStr = toLocalDateStr(monday);
+
+  // Month start
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthStartStr = toLocalDateStr(monthStart);
+
+  let totalRevenue = 0;
+  let todayRevenue = 0;
+  let weekRevenue = 0;
+  let monthRevenue = 0;
+
+  let totalCompleted = 0;
+  let todayCompleted = 0;
+
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const dailyBreakdown = weekDays.map((day, idx) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + idx);
+    const dateStr = toLocalDateStr(d);
+    return { day, date: dateStr, amount: 0, count: 0 };
+  });
+
+  allBookings.forEach(b => {
+    const isPaidOrCompleted = b.status === 'completed' || b.paymentStatus === 'paid';
+    const amount = b.amount || 0;
+    const bDateStr = b.date ? String(b.date).substring(0, 10) : '';
+
+    if (isPaidOrCompleted) {
+      totalRevenue += amount;
+      totalCompleted++;
+
+      if (bDateStr === todayStr) {
+        todayRevenue += amount;
+        todayCompleted++;
+      }
+
+      if (bDateStr >= mondayStr) {
+        weekRevenue += amount;
+      }
+      if (bDateStr >= monthStartStr) {
+        monthRevenue += amount;
+      }
+
+      const foundDay = dailyBreakdown.find(item => item.date === bDateStr);
+      if (foundDay) {
+        foundDay.amount += amount;
+        foundDay.count += 1;
+      }
+    }
+  });
+
+  // Recent transactions
+  const recentTransactions = allBookings
+    .filter(b => b.status === 'completed' || b.paymentStatus === 'paid')
+    .slice(0, 10)
+    .map(b => ({
+      id: b._id,
+      customerName: b.customer?.name || 'Customer',
+      service: b.service?.name || 'Service',
+      amount: b.amount || 0,
+      date: b.date,
+      time: b.startTime,
+      status: b.status,
+      paymentMethod: b.paymentMethod || 'cash'
+    }));
+
+  const barber = await User.findById(barberId).select('rating reviewCount');
+
+  new ApiResponse(res, 200, 'Barber earnings fetched successfully', {
+    earnings: {
+      totalRevenue,
+      todayRevenue,
+      weekRevenue,
+      monthRevenue,
+      totalAppointments: allBookings.length,
+      completedAppointments: totalCompleted,
+      todayCompletedCount: todayCompleted,
+      rating: barber?.rating ?? 0,
+      reviewCount: barber?.reviewCount || 0,
+      dailyBreakdown,
+      recentTransactions
+    }
+  });
+});
+

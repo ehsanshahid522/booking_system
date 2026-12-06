@@ -13,8 +13,9 @@ reviewSchema.index({ booking: 1, customer: 1 }, { unique: true });
 
 // Static method to calculate average rating for a barber
 reviewSchema.statics.calculateAvgRating = async function(barberId) {
+  const barberObjectId = typeof barberId === 'string' ? new mongoose.Types.ObjectId(barberId) : barberId;
   const obj = await this.aggregate([
-    { $match: { barber: barberId } },
+    { $match: { barber: barberObjectId } },
     { $group: { _id: '$barber', avgRating: { $avg: '$rating' }, numReviews: { $sum: 1 } } }
   ]);
   
